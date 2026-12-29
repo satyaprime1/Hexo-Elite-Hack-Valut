@@ -11,7 +11,7 @@ import {
   Presentation,
   ShieldCheck,
 } from 'lucide-react';
-import { loginUser, registerUser } from '../api';
+import { BACKEND_MODE, loginUser, registerUser } from '../api';
 
 export default function AuthPage({ onAuthenticated }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
@@ -132,7 +132,11 @@ export default function AuthPage({ onAuthenticated }) {
 
           <div className="mt-10 flex items-center gap-2 text-xs text-slate-500">
             <ShieldCheck className="h-4 w-4 text-emerald-400/80" />
-            <span>Passwords hashed with scrypt • Private HttpOnly sessions</span>
+            <span>
+              {BACKEND_MODE === 'supabase'
+                ? 'Powered by Supabase Auth • Private RLS storage'
+                : 'Local mode • Set Supabase env vars to connect cloud DB'}
+            </span>
           </div>
         </div>
 

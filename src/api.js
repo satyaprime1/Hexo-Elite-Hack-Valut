@@ -392,3 +392,25 @@ export async function importBackup(items) {
   });
   return handleResponse(res);
 }
+
+// --- AI Agent Extraction API ---
+export async function extractHackathonWithAI({ text, imageDataUrl }) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (isSupabaseConfigured) {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) {
+      const err = new Error('Please sign in to use the AI Agent.');
+      err.status = 401;
+      throw err;
+    }
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`${API_BASE}/extract-hackathon`, {
+    method: 'POST',
+    headers,
+    credentials: 'same-origin',
+    body: JSON.stringify({ text, imageDataUrl }),
+  });
+  return handleResponse(res);
+}

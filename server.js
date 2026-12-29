@@ -5,6 +5,15 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+// Load .env locally if present (Node 20.12+ / 24+)
+try {
+  if (fs.existsSync(path.join(__dirname, '.env'))) {
+    process.loadEnvFile(path.join(__dirname, '.env'));
+  }
+} catch (err) {
+  console.warn('Could not load .env:', err.message);
+}
+
 const app = express();
 const PORT = process.env.PORT || 3001;
 
@@ -437,6 +446,29 @@ app.post('/api/import', requireAuth, (req, res) => {
   }
   writeHackathons(existing);
   res.json({ imported: added, total: userIds.size });
+});
+
+// --- AI Hackathon Extraction (delegates to api/extract-hackathon.mjs) ---
+app.post('/api/extract-hackathon', async (req, res) => {
+  try {
+    const mod = await import('./api/extract-hackathon.mjs');
+    const headers = new Headers();
+    if (req.headers.authorization) {
+      headers.set('authorization', req.headers.authorization);
+    }
+    headers.set('content-type', 'application/json');
+    const webReq = new Request(`http://localhost:${PORT}/api/extract-hackathon`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(req.body || {}),
+    });
+    const webRes = await mod.POST(webReq);
+    const data = await webRes.text();
+    res.status(webRes.status).type(webRes.headers.get('content-type') || 'application/json').send(data);
+  } catch (err) {
+    console.error('Local AI route error:', err);
+    res.status(500).json({ error: err.message || 'Local AI extraction error' });
+  }
 });
 
 // Serve built frontend in production

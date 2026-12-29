@@ -17,6 +17,7 @@ import {
   Loader2,
   Database,
   HardDrive,
+  Sparkles,
 } from 'lucide-react';
 import {
   BACKEND_MODE,
@@ -37,6 +38,7 @@ import AuthPage from './components/AuthPage';
 import HackathonCard from './components/HackathonCard';
 import HackathonFormModal from './components/HackathonFormModal';
 import HackathonDetailModal from './components/HackathonDetailModal';
+import AIAgentModal from './components/AIAgentModal';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -50,6 +52,7 @@ export default function App() {
   const [viewMode, setViewMode] = useState('grid');
 
   const [formModalOpen, setFormModalOpen] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [editingHackathon, setEditingHackathon] = useState(null);
   const [selectedHackathon, setSelectedHackathon] = useState(null);
   const [toast, setToast] = useState(null);
@@ -108,8 +111,16 @@ export default function App() {
     } finally {
       setUser(null);
       setHackathons([]);
+      setAiModalOpen(false);
       showToast('Signed out');
     }
+  };
+
+  const handleAIQuickAdd = async (extractedHackathon) => {
+    const saved = await createHackathon(extractedHackathon);
+    setHackathons((prev) => [saved, ...prev]);
+    setAiModalOpen(false);
+    showToast(`Added "${saved.name}" with AI!`);
   };
 
   const handleSave = async (formData, pendingPptFile, removeExistingPpt) => {
@@ -324,6 +335,16 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setAiModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-3.5 py-2 text-sm font-medium text-indigo-200 hover:bg-indigo-500/25 transition-colors"
+              title="Extract hackathon from a poster or text"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span className="hidden sm:inline">AI Add</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 setEditingHackathon(null);
                 setFormModalOpen(true);
@@ -331,7 +352,8 @@ export default function App() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500"
             >
               <Plus className="h-4 w-4" />
-              Add Hackathon
+              <span className="hidden sm:inline">Add Hackathon</span>
+              <span className="sm:hidden">Add</span>
             </button>
 
             <div className="hidden sm:flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 pl-2 pr-1.5 py-1">
@@ -496,17 +518,27 @@ export default function App() {
                 : 'Try clearing your search query or changing the status filter.'}
             </p>
             {hackathons.length === 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingHackathon(null);
-                  setFormModalOpen(true);
-                }}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-500"
-              >
-                <Plus className="h-4 w-4" />
-                Add Your First Hackathon
-              </button>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setAiModalOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-4 py-2.5 text-sm font-medium text-indigo-200 hover:bg-indigo-500/25"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Add from Poster (AI)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingHackathon(null);
+                    setFormModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-500"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Manually
+                </button>
+              </div>
             )}
           </div>
         ) : viewMode === 'grid' ? (
@@ -629,6 +661,18 @@ export default function App() {
       </main>
 
       {/* Modals */}
+      {aiModalOpen && (
+        <AIAgentModal
+          onClose={() => setAiModalOpen(false)}
+          onQuickAdd={handleAIQuickAdd}
+          onReviewInForm={(extracted) => {
+            setAiModalOpen(false);
+            setEditingHackathon(extracted);
+            setFormModalOpen(true);
+          }}
+        />
+      )}
+
       {formModalOpen && (
         <HackathonFormModal
           initialData={editingHackathon}
