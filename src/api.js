@@ -462,7 +462,7 @@ export async function createHackathonRound(hackathonId, { name, deadlineAt }) {
   const user = await getSupabaseUserOrThrow();
   const { data, error } = await supabase.from('hackathon_rounds').insert({
     hackathon_id: hackathonId, user_id: user.id, name,
-    deadline_at: deadlineAt || null,
+    deadline_at: deadlineAt ? new Date(deadlineAt).toISOString() : null,
   }).select('*').single();
   if (error) throw new Error(error.message);
   return mapRound(data);
