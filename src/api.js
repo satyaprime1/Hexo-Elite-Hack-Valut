@@ -494,7 +494,6 @@ export async function createHackathonSubmission(hackathonId, input) {
     receipt_reference: input.receiptReference || '',
     source_url: input.sourceUrl || '',
     notes: input.notes || '',
-    submitted_at: new Date().toISOString(),
   }).select('*').single();
   if (error) throw new Error(error.message);
 
