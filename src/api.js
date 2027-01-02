@@ -414,3 +414,140 @@ export async function extractHackathonWithAI({ text, imageDataUrl }) {
   });
   return handleResponse(res);
 }
+
+
+// --- Round-aware submission capture ---
+const SUBMISSION_BUCKET = 'hackathon-submissions';
+
+function mapRound(row) {
+  return { id: row.id, hackathonId: row.hackathon_id, name: row.name, roundNumber: row.round_number, deadlineAt: row.deadline_at, createdAt: row.created_at };
+}
+
+function mapSubmission(row) {
+  return {
+    id: row.id,
+    hackathonId: row.hackathon_id,
+    roundId: row.round_id,
+    round: row.round || null,
+    title: row.title,
+    submissionType: row.submission_type,
+    status: row.status,
+    submittedAt: row.submitted_at,
+    platformSubmissionId: row.platform_submission_id || '',
+    receiptUrl: row.receipt_url || '',
+    receiptReference: row.receipt_reference || '',
+    sourceUrl: row.source_url || '',
+    notes: row.notes || '',
+    files: (row.files || []).map((file) => ({
+      id: file.id,
+      originalName: file.original_name,
+      storagePath: file.storage_path,
+      mimeType: file.mime_type,
+      size: Number(file.size_bytes || 0),
+      uploadedAt: file.uploaded_at,
+    })),
+  };
+}
+
+export async function fetchHackathonRounds(hackathonId) {
+  if (!isSupabaseConfigured) throw new Error('Submission capture requires the Supabase database connection.');
+  await getSupabaseUserOrThrow();
+  const { data, error } = await supabase.from('hackathon_rounds').select('*').eq('hackathon_id', hackathonId).order('round_number', { ascending: true }).order('created_at', { ascending: true });
+  if (error) throw new Error(error.message);
+  return (data || []).map(mapRound);
+}
+
+export async function createHackathonRound(hackathonId, { name, deadlineAt }) {
+  if (!isSupabaseConfigured) throw new Error('Submission capture requires the Supabase database connection.');
+  const user = await getSupabaseUserOrThrow();
+  const { data, error } = await supabase.from('hackathon_rounds').insert({
+    hackathon_id: hackathonId, user_id: user.id, name,
+    deadline_at: deadlineAt || null,
+  }).select('*').single();
+  if (error) throw new Error(error.message);
+  return mapRound(data);
+}
+
+export async function fetchHackathonSubmissions(hackathonId) {
+  if (!isSupabaseConfigured) throw new Error('Submission capture requires the Supabase database connection.');
+  await getSupabaseUserOrThrow();
+  const { data, error } = await supabase.from('hackathon_submissions')
+    .select('*, round:hackathon_rounds(id,name), files:hackathon_submission_files(*)')
+    .eq('hackathon_id', hackathonId).order('submitted_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data || []).map(mapSubmission);
+}
+
+export async function createHackathonSubmission(hackathonId, input) {
+  if (!isSupabaseConfigured) throw new Error('Submission capture requires the Supabase database connection.');
+  const user = await getSupabaseUserOrThrow();
+  if (input.file && input.file.size > 50 * 1024 * 1024) throw new Error('Files must be 50 MB or smaller.');
+
+  const { data: row, error } = await supabase.from('hackathon_submissions').insert({
+    hackathon_id: hackathonId,
+    round_id: input.roundId || null,
+    user_id: user.id,
+    title: input.title,
+    submission_type: input.submissionType || 'other',
+    status: input.status || 'submitted',
+    receipt_url: input.receiptUrl || '',
+    receipt_reference: input.receiptReference || '',
+    source_url: input.sourceUrl || '',
+    notes: input.notes || '',
+    submitted_at: new Date().toISOString(),
+  }).select('*').single();
+  if (error) throw new Error(error.message);
+
+  if (input.file) {
+    const safeName = input.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storagePath = `${user.id}/${hackathonId}/${row.id}/${Date.now()}-${safeName}`;
+    const { error: uploadError } = await supabase.storage.from(SUBMISSION_BUCKET).upload(storagePath, input.file, {
+      cacheControl: '3600', upsert: false, contentType: input.file.type || 'application/octet-stream',
+    });
+    if (uploadError) {
+      await supabase.from('hackathon_submissions').delete().eq('id', row.id);
+      throw new Error(uploadError.message);
+    }
+    const { error: metadataError } = await supabase.from('hackathon_submission_files').insert({
+      submission_id: row.id, hackathon_id: hackathonId, user_id: user.id,
+      original_name: input.file.name, storage_path: storagePath,
+      mime_type: input.file.type || 'application/octet-stream', size_bytes: input.file.size,
+    });
+    if (metadataError) {
+      await supabase.storage.from(SUBMISSION_BUCKET).remove([storagePath]);
+      await supabase.from('hackathon_submissions').delete().eq('id', row.id);
+      throw new Error(metadataError.message);
+    }
+  }
+
+  const { data: complete, error: readError } = await supabase.from('hackathon_submissions')
+    .select('*, round:hackathon_rounds(id,name), files:hackathon_submission_files(*)')
+    .eq('id', row.id).single();
+  if (readError) throw new Error(readError.message);
+  return mapSubmission(complete);
+}
+
+export async function resolveSubmissionFileUrl(file) {
+  if (!isSupabaseConfigured || !file?.storagePath) throw new Error('Stored file is unavailable.');
+  await getSupabaseUserOrThrow();
+  const { data, error } = await supabase.storage.from(SUBMISSION_BUCKET).createSignedUrl(file.storagePath, 3600, {
+    download: file.originalName || true,
+  });
+  if (error) throw new Error(error.message);
+  return data.signedUrl;
+}
+
+export async function deleteHackathonSubmission(submissionId) {
+  if (!isSupabaseConfigured) throw new Error('Submission capture requires the Supabase database connection.');
+  await getSupabaseUserOrThrow();
+  const { data: files, error: readError } = await supabase.from('hackathon_submission_files')
+    .select('storage_path').eq('submission_id', submissionId);
+  if (readError) throw new Error(readError.message);
+  if (files?.length) {
+    const { error: storageError } = await supabase.storage.from(SUBMISSION_BUCKET).remove(files.map((file) => file.storage_path));
+    if (storageError) throw new Error(storageError.message);
+  }
+  const { error } = await supabase.from('hackathon_submissions').delete().eq('id', submissionId);
+  if (error) throw new Error(error.message);
+  return { deleted: true };
+}
