@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { formatBytes, getDeadlineBadge, getStatusMeta } from '../constants';
 import { resolvePptUrl } from '../api';
+import SubmissionPanel from './SubmissionPanel';
 
 export default function HackathonDetailModal({
   hackathon,
@@ -213,6 +214,8 @@ export default function HackathonDetailModal({
               )}
             </div>
           )}
+
+          <SubmissionPanel hackathonId={hackathon.id} />
 
           {/* Project Uploaded */}
           <section className="rounded-2xl border border-slate-800 bg-slate-950/50 p-4.5">
